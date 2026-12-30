@@ -5,7 +5,7 @@ const path=require('node:path');
 const os=require('node:os');
 const {randomInt,randomBytes}=require('node:crypto');
 const P=require('./public/physics.js');
-const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'};
 const files=new Map();
 for(const file of fs.readdirSync(path.join(__dirname,'public'))){
   const type=types[path.extname(file)];
@@ -103,6 +103,14 @@ function makeServer(){
         if(room.game.winner!==null||now-(p.chalk||0)<P.chalkMs)return fail('请稍后再擦巧克');
         p.chalk=now;
         send(room.seats[1-idx],{type:'chalk',seat:idx,seq:room.seq});
+        return reply(res,{ok:true});
+      }
+      if(op==='/api/taunt'){
+        const now=Date.now();
+        if(!Number.isInteger(data.taunt)||data.taunt<0||data.taunt>9)return fail('无效语音');
+        if(now-(p.taunt||0)<3000)return fail('语音冷却中');
+        p.taunt=now;
+        send(room.seats[1-idx],{type:'taunt',seat:idx,taunt:data.taunt,seq:room.seq});
         return reply(res,{ok:true});
       }
       if(op==='/api/again'){

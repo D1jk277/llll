@@ -36,6 +36,16 @@
       if(index===0)send(msg);else listener(msg);
       return {ok:true};
     }
+    if(op==='taunt'){
+      const now=Date.now();
+      if(!Number.isInteger(data.taunt)||data.taunt<0||data.taunt>9)throw Error('无效语音');
+      r.taunt=r.taunt||[0,0];
+      if(now-r.taunt[index]<3000)throw Error('语音冷却中');
+      r.taunt[index]=now;
+      const msg={type:'taunt',seat:index,taunt:data.taunt,seq:r.seq};
+      if(index===0)send(msg);else listener(msg);
+      return {ok:true};
+    }
     if(op==='again'){
       if(r.game.winner===null)throw Error('对局尚未结束');
       r.again[index]=true;

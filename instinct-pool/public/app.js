@@ -145,7 +145,16 @@ function draw(){
 const names=i=>mode==='online'?i===session?.seat?'我':'对手':'玩家 '+(i+1);
 function spinUI(){
   for(const b of $$('.cueball i')){b.style.left=(50+side*39)+'%';b.style.top=(50-top*39)+'%';}
-  $('#spinName').textContent=(side<-.15?'左':side>.15?'右':'')+(top<-.15?'低杆':top>.15?'高杆':Math.abs(side)>.15?'塞':'中杆');
+  const name=(side<-.15?'左':side>.15?'右':'')+(top<-.15?'低杆':top>.15?'高杆':Math.abs(side)>.15?'塞':'中杆');
+  $('#spinName').textContent=name;
+  const strength=Math.hypot(side,top),deg=(Math.atan2(side,top)*180/Math.PI+360)%360;
+  const readout=$('#spinReadout');
+  if(readout)readout.textContent=strength<.01?'中杆 · 无旋转':`旋转角度 ${Math.round(deg)}°（${name}）· 强度 ${Math.round(strength*100)}%`;
+  const angleEl=$('#spinAngle'),strengthEl=$('#spinStrength');
+  if(angleEl&&document.activeElement!==angleEl)angleEl.value=Math.round(deg);
+  if(strengthEl&&document.activeElement!==strengthEl)strengthEl.value=Math.round(strength*100);
+  const arrow=$('#spinArrow');
+  if(arrow){arrow.style.transform=`rotate(${deg}deg)`;arrow.style.opacity=strength<.01?0:1;}
 }
 function meter(){
   $('#powerNum').innerHTML=power+'<small>%</small>';$('#power').style.setProperty('--v',power+'%');
@@ -427,13 +436,20 @@ $('#rules').onclick=()=>modal('help','玩法说明',
   '<p><b>练习</b>　可任意击球，白球落袋会自动复位。</p>');
 $('#spin').onclick=()=>{
   if(!canAct())return;
-  modal('spin','选择击球点','<p class="caption">向上推杆，向下拉杆，左右加侧旋。</p><div id="ballPad" class="cueball"><i></i></div><div class="row">'+makeButton('middle','恢复中杆')+makeButton('apply','确定','add')+'</div>');
+  modal('spin','旋转球角度调节','<p class="caption">在白球上拖动任意位置设置击球点，或用滑杆精细调节旋转角度与强度。0°为正上高杆，顺时针增大。</p><div id="ballPad" class="cueball"><span id="spinArrow">↑</span><i></i></div><p id="spinReadout" class="caption"></p><label class="spinSlider">角度 <input id="spinAngle" type="range" min="0" max="359" step="1" value="0"></label><label class="spinSlider">强度 <input id="spinStrength" type="range" min="0" max="100" step="1" value="0"></label><div class="row">'+makeButton('middle','恢复中杆')+makeButton('apply','确定','add')+'</div>');
   function set(e){
     const r=$('#ballPad').getBoundingClientRect();
     const x=((e.clientX-r.left)/r.width-.5)/.39,y=(.5-(e.clientY-r.top)/r.height)/.39;
     const l=Math.max(1,Math.hypot(x,y));side=x/l;top=y/l;spinUI();changed();return true;
   }
-  drag($('#ballPad'),set,set);spinUI();
+  drag($('#ballPad'),set,set);
+  function fromSliders(){
+    const deg=+$('#spinAngle').value*Math.PI/180,strength=+$('#spinStrength').value/100;
+    side=Math.sin(deg)*strength;top=Math.cos(deg)*strength;spinUI();changed();
+  }
+  $('#spinAngle').addEventListener('input',fromSliders);
+  $('#spinStrength').addEventListener('input',fromSliders);
+  spinUI();
   $('#middle').onclick=()=>{top=side=0;spinUI();changed();};$('#apply').onclick=hide;
 };
 window.addEventListener('keydown',e=>{
@@ -460,6 +476,7 @@ function incoming(m){
   if(m.type==='closed'){leave('local',false);toast(m.msg);return;}
   if(m.type==='aim'){if(m.seq===seq&&!anim){remote=m.move;draw();}return;}
   if(m.type==='chalk'){if(m.seq===seq&&!anim&&!action)showChalk(m.seat);return;}
+  if(m.type==='taunt'){if(m.seq===seq)showTaunt(m.seat,m.taunt);return;}
   if(m.type!=='state')return;
   const prev=seq,was=online?.ready.every(Boolean);
   online=m;seq=m.seq;
@@ -697,6 +714,54 @@ $('#chalk').onclick=async()=>{
   showChalk(seat);
   if(res)try{await res;}catch(e){toast(e.message);}
 };
+
+// Taunt voice pack: preset lines, speech bubble + Chinese TTS, synced online.
+const TAUNTS=['免不免这把？','就这？','这杆我闭眼打','别慌，慢慢来','好球！','运气也是实力','下一把让你先开','手别抖啊','这把稳了','再来一杆？'];
+let tauntCooldownUntil=0,tauntBubbleTimer=null;
+function speakTaunt(text){
+  try{
+    if(!('speechSynthesis' in window))return;
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);
+    u.lang='zh-CN';u.rate=1.05;u.pitch=1.1;
+    const voice=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.startsWith('zh'));
+    if(voice)u.voice=voice;
+    speechSynthesis.speak(u);
+  }catch{}
+}
+function showTaunt(seat,id){
+  const text=TAUNTS[id];if(!text)return;
+  const bubble=$('#tauntBubble');
+  bubble.textContent=names(seat)+'：'+text;
+  bubble.hidden=false;
+  clearTimeout(tauntBubbleTimer);
+  tauntBubbleTimer=setTimeout(()=>{bubble.hidden=true;},2600);
+  speakTaunt(text);
+  if(!action&&!anim){
+    const start=performance.now(),event=action={seat,time:.001,inset:!!session&&seat!==session.seat,kind:'taunt'};
+    const step=now=>{
+      if(action!==event)return;
+      if(now-start>=2200){action=null;refresh();return;}
+      event.time=Math.max(.001,(now-start)/2200);
+      draw();requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+}
+$('#tauntBtn').onclick=()=>{
+  const buttons=TAUNTS.map((t,i)=>'<button class="action tauntLine" data-taunt="'+i+'">🗣 '+t+'</button>').join('');
+  modal('taunt','挑衅语音包','<p class="caption">点一句喊出去，对方也能听到。3 秒冷却，别刷屏。</p><div class="tauntGrid">'+buttons+'</div>');
+  for(const b of $$('.tauntLine'))b.onclick=async()=>{
+    const now=Date.now();
+    if(now<tauntCooldownUntil){toast('语音冷却中');return;}
+    tauntCooldownUntil=now+3000;
+    hide();
+    const seat=session?.seat??g.turn,id=+b.dataset.taunt;
+    showTaunt(seat,id);
+    if(session)try{await api('taunt',{taunt:id});}catch(e){toast(e.message);}
+  };
+};
+
 window.addEventListener('resize',layout);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden){layout();if(session&&!android&&(!online||!online.ready[session.seat]))listen(session);}

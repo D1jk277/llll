@@ -397,26 +397,43 @@ function create(canvas){
    for(let i=0;i<3;i++)box(body,piping,45,94+i*7,-32,5,4,19-i*4);
    rod(body,fur,V(0,146,0),V(5,182,0),27);
    bake(body);
-   // Original club mascots with contrasting markings, eyebrows, ears and muzzle.
+   // Club mascots wearing the player's photo face, ears kept for character.
    blob(head,fur,0,0,0,48,51,54);
-   blob(head,cream,17,-20,0,36,25,44);
    for(const s of [-1,1]){
      const ear=group(head,-10,25,32*s);ear.rotation.x=s*.36;
      loft(ear,fur,[[0,23,25],[24,16,20],[fox?57:36,4,5],[fox?61:40,0,0]]);
      loft(ear,fox?0x703537:0x9fbfc6,[[7,8,15,14],[22,5,10,13],[fox?47:31,.1,.1,6]]);
-     blob(head,cream,30,-22,13*s,29,16,21);
      for(let k=0;k<2;k++)rod(head,k?cream:fur,V(0,-k*14,s*36),V(-18,-k*20-14,s*(65-k*6)),18,1,9);
-     const eye=group(head,41,7,22*s);eye.rotation.y=-s*.38;
-     blob(eye,0x111821,0,0,0,6,11,15);
-     blob(eye,0xfff6d9,2,0,0,5.4,9,13);
-     blob(eye,fox?0xed9320:0x8edc45,6,0,-s*2,3,8,7);
-     blob(eye,0x101522,8,0,-s*2,2.6,7,3.7);
-     blob(eye,0xffffff,10,3,-s*4,1.7,2.2,2.2);
-     rod(eye,0x161b23,V(5,7,-s*14),V(-1,18,s*18),5.3,3.8);
    }
-   blob(head,0x17161e,57,-13,0,9,7,12);
-   rod(head,0x1b1c21,V(57,-17,0),V(55,-25,0),1.8);
-   for(const s of [-1,1])rod(head,0x211a1c,V(55,-25,0),V(53,-23,16*s),1.7,1.1);
+   // Curved photo face hugging the front (+x) of the head ellipsoid.
+   const faceGeo=new T.PlaneGeometry(94,106,28,20);
+   faceGeo.rotateY(PI/2); // width now along z, normal toward +x
+   {
+     const pos=faceGeo.attributes.position;
+     for(let i=0;i<pos.count;i++){
+       const y=pos.getY(i),z=pos.getZ(i);
+       const t=Math.max(.04,1-(z/57)**2-((y+2)/55)**2);
+       pos.setX(i,49*Math.sqrt(t)+1.6);
+       pos.setY(i,y+7);
+     }
+     faceGeo.computeVertexNormals();
+   }
+   const faceCanvas=document.createElement('canvas');faceCanvas.width=faceCanvas.height=256;
+   const faceMap=new T.CanvasTexture(faceCanvas);
+   faceMap.encoding=T.sRGBEncoding;
+   faceMap.minFilter=T.LinearFilter;faceMap.generateMipmaps=false;
+   const faceImg=new Image();
+   faceImg.onload=()=>{
+     const c=faceCanvas.getContext('2d');
+     c.clearRect(0,0,256,256);
+     const s=Math.max(256/faceImg.width,256/faceImg.height);
+     c.drawImage(faceImg,(256-faceImg.width*s)/2,(256-faceImg.height*s)/2,faceImg.width*s,faceImg.height*s);
+     faceMap.needsUpdate=true;
+   };
+   faceImg.src=fox?window.FACE2:window.FACE1;
+   const faceMesh=new T.Mesh(faceGeo,new T.MeshBasicMaterial({map:faceMap,transparent:true,alphaTest:.04,depthWrite:false,side:T.DoubleSide}));
+   faceMesh.renderOrder=2;
+   head.add(faceMesh);
    bake(head);
    for(const s of [-1,1]){
      const shoes=group(root);
@@ -447,8 +464,8 @@ function create(canvas){
    box(chalk,0xffe9bb,0,2,0,22.5,5,22.5);
    const dust=Array.from({length:19},()=>blob(root,lit(0x85d8ff),0,0,0,.9,.9,.9));
    function pose(data){
-     const {anchor,angle,behind,active,action,power,stroke,id,hideBody,side,top}=data;
-     const bend=active&&!action?1:0;
+     const {anchor,angle,behind,active,action,power,stroke,id,hideBody,side,top,taunt}=data;
+     const bend=active&&!action&&!taunt?1:0;
      const rise=bend&&data.elapsed!==null?smooth((data.elapsed-310)/540):0;
      root.position.copy(anchor);root.rotation.y=-angle;
      const t=action||0,rub=Math.sin(t*PI*12),lift=smooth(t*5)*smooth((1-t)*5);
@@ -457,6 +474,7 @@ function create(canvas){
      head.position.copy(V(bend?207-92*rise:action?43:9,bend?78+97*rise:201,bend?-18:0));
      head.rotation.z=bend?-.19-.16*rise:action?-.39:-.17;
      head.rotation.y=bend?-.08:action?-.11:.03;
+     if(taunt){head.rotation.z=-.1+Math.sin(taunt*PI*6)*.09;head.position.y+=Math.abs(Math.sin(taunt*PI*4))*7;}
      body.visible=head.visible=!hideBody;
      shadow.visible=!hideBody;
      for(const l of legs){
@@ -485,11 +503,11 @@ function create(canvas){
      if(rest.visible)stretch(restHandle,V(309,12,tip.z-15),rest.position.clone().add(V(0,7,0)),4.3);
      const world=p=>p.clone().applyQuaternion(root.quaternion).add(anchor);
      stick(world(tip),world(butt),id);
-     chalk.visible=!!action;
+     chalk.visible=!!action&&!taunt;
      chalk.position.copy(tip).add(V(3+3*rub,13+Math.cos(t*PI*24),-6+5*Math.sin(t*PI*6)));
      chalk.rotation.set(.12*rub,t*PI*4,.14*rub);
      for(let i=0;i<dust.length;i++){
-       const q=(t*4+i*.29)%1,d=dust[i];d.visible=lift>.75;
+       const q=(t*4+i*.29)%1,d=dust[i];d.visible=lift>.75&&!taunt;
        if(d.visible)d.position.copy(tip).add(V(Math.sin(i*13)*q*33,-q*q*54,Math.cos(i*7)*q*25));
      }
      for(const a of arms){
@@ -500,6 +518,8 @@ function create(canvas){
          const u=bridge?Math.min(bridgeX,368)-rise*80:Math.min(behind,501)-pull-388;
          const offset=bridge&&extended?18:tip.y+(tip.x-u)*.073-(bridge?10:8);
          to=V(u,offset,tip.z+(bridge?-17:1));
+       }else if(taunt&&bridge){
+         to=V(28,238+Math.sin(taunt*PI*8)*26,-118+Math.cos(taunt*PI*8)*16);
        }else if(bridge){
          to=V(35,-22,-93).lerp(chalk.position.clone().add(V(-11,6,-20)),lift);
        }else to=tip.clone().lerp(butt,action?.21:.27);
@@ -547,13 +567,13 @@ function create(canvas){
    const anchor=p.clone().addScaledVector(dir,-behind);
    const wait=V(active?-756:756,0,204);
    if(wait.distanceTo(anchor)<320)wait.z=-380;
-   const chalk=action&&action.seat;
+   const chalk=action&&action.seat;const taunting=action&&action.kind==='taunt'?action.seat:null;
    let focus;
    for(let i=0;i<2;i++){
      const mine=i===active,point=mine?anchor:wait;
      const angle=mine?aim.angle:Math.atan2(p.z-wait.z,p.x-wait.x);
      const rubbing=action&&chalk===i;
-     players[i]({anchor:point,angle,behind,active:mine,action:rubbing?action.time:null,stroke,power:aim.power,id:cues[i],
+     players[i]({anchor:point,angle,behind,active:mine,action:rubbing?action.time:null,taunt:taunting===i?action.time:null,stroke,power:aim.power,id:cues[i],
        elapsed,hideBody:mine&&fp&&(!action||action.inset),side:aim.side||0,top:aim.top||0});
      if(rubbing)focus={point,angle};
    }
