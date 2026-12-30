@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs><linearGradient id="b" x2=".8" y2="1"><stop stop-color="#ffdb80"/><stop offset="1" stop-color="#ef7b38"/></linearGradient></defs>
+<rect width="100" height="100" rx="20" fill="url(#b)"/>
+<path fill="#ffedac" opacity=".62" d="M100 76 49 0h13l38 54zm-51 24L0 31v22l34 47z"/>
+<path fill="#271e22" d="M10 65 23 51 19 9l25 19 17-1 30-16-8 36 11 20-10-4 9 16-11-4 11 25H34L24 84 9 75 5 68Z"/>
+<path fill="#f4692c" d="m24 18 18 16 22-2 21-14-10 32 9 9-13-3 5 9-15-7-1 10-15-8-10 11-13-5 8-12z"/>
+<path fill="#ffa43e" d="m26 19 15 16 17-2-13 5 18 2-21 9-1 9-12 3 6-18zm42 18 17-19-9 20-10 11z"/>
+<path fill="#372729" d="m28 28 12 11-8 5zm39 13 14-15-8 19zm-2 4L50 58l-10 1 7-9zM26 43l7 8-4 6-5-4z"/>
+<path fill="#fff3d6" d="m12 67 12-6 11 3 9-4 25-6-8 6 18 9-12-1 13 15-14-5 6 18-22-11 2 10-17-15-15-1-8-6z"/>
+<path fill="#d7c9bb" d="m34 74 14 1 15-7-14 12-7-1 3 6z"/>
+<path fill="#231c24" d="M9 65h15l-5 7-8 1zm11 9 23-5-9 6-12 2z"/>
+<path fill="#ffdf58" d="m45 56 12-6-6 6zm-19-6 5 4-3 1z"/>
+</svg>

@@ -1,0 +1,22 @@
+[Unit]
+Description=Instinct Pool multiplayer server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/instinct-pool
+ExecStart=/usr/bin/env node /opt/instinct-pool/server.js
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101415">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>直觉台球 · Instinct Pool</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="duo" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2 20v-2c0-6 14-6 14 0v2m0-15a3.3 3.3 0 0 1 0 6.5m2 3c3 .6 4 2.3 4 5"/></symbol>
+<symbol id="world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 9h18M3 15h18"/></symbol>
+<symbol id="single" viewBox="0 0 24 24"><path d="M2 19.5 10.3 4q1.7-3 3.4 0L22 19.5q.5 1.5-1.5 1.5h-17Q1.5 21 2 19.5Z"/><circle cx="12" cy="11" r="1.3"/><circle cx="9" cy="16" r="1.3"/><circle cx="15" cy="16" r="1.3"/></symbol>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.7q-1.5.8-1.5 2.1m0 3v.1"/></symbol>
+<symbol id="reset" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1.5 7"/></symbol>
+<symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="mouse" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></symbol>
+<symbol id="aim" viewBox="0 0 24 24"><circle cx="17" cy="7" r="4" fill="currentColor" stroke="none"/><path d="m3 21 9-9m-6 3 4-4m-1 7 4-4"/></symbol>
+<symbol id="exit" viewBox="0 0 24 24"><path d="M12 4H4v16h8m-1-8h11m-5-5 5 5-5 5"/></symbol>
+</svg>
+<header>
+  <button id="brand" aria-label="切换模式"><img src="mark.svg" alt=""><span>直觉台球<small>INSTINCT POOL</small></span></button>
+  <nav id="modes">
+    <button data-mode="local" class="active"><svg><use href="#duo"/></svg>同屏对战</button>
+    <button data-mode="online"><svg><use href="#world"/></svg>联机对战</button>
+    <button data-mode="practice"><svg><use href="#single"/></svg>自由练习</button>
+  </nav>
+  <button id="modeMenu"><span>同屏对战</span><svg><use href="#arrow"/></svg></button>
+  <div id="utils">
+    <button id="rack" class="icon" title="选择球杆" aria-label="选择球杆"><svg viewBox="0 0 24 24"><path d="M3 19 17 5l2 2L5 21zM9 13l2 2m4-8 2 2m2-6 2 2"/><circle cx="18.5" cy="17" r="3" fill="currentColor" stroke="none"/></svg><span>球杆</span></button>
+    <button id="sound" class="icon" title="音效" aria-label="音效"><svg><use href="#volume"/></svg></button>
+    <button id="rules" class="icon" title="玩法说明" aria-label="玩法说明"><svg><use href="#help"/></svg></button>
+    <button id="restart" class="icon" title="重新开局" aria-label="重新开局"><svg><use href="#reset"/></svg></button>
+    <button id="fullscreen" class="icon" title="全屏" aria-label="全屏"><svg><use href="#full"/></svg></button>
+  </div>
+</header>
+<main>
+  <section id="score">
+    <div class="player" id="p0">
+      <img class="avatar" src="panther.svg" alt="">
+      <div class="playerInfo"><div class="name"><strong>玩家 1</strong><em></em></div><div class="balls"></div></div>
+    </div>
+    <button id="center" title="当前球局"><b id="points"><span>0</span><i>:</i><span>0</span></b><small id="round">第 1 局</small></button>
+    <div class="player" id="p1">
+      <img class="avatar" src="fox.svg" alt="">
+      <div class="playerInfo"><div class="name"><strong>玩家 2</strong><em></em></div><div class="balls"></div></div>
+    </div>
+    <div id="training"></div>
+  </section>
+  <section id="stage">
+    <div id="table"><canvas id="felt"></canvas><canvas id="game" aria-label="点击或拖动调整球杆方向"></canvas></div>
+    <aside id="powerBox"><label>力度</label><strong id="powerNum">70<small>%</small></strong>
+      <div id="power" role="slider" aria-label="击球力度" tabindex="0" aria-valuemin="1" aria-valuemax="100">
+        <div id="track"><div id="fill"></div><div id="ticks"></div></div><div id="thumb"></div>
+      </div>
+    </aside>
+    <aside id="control">
+      <button id="spin" title="选择白球击球点"><span class="cueball"><i></i></span><span id="spinName">中杆</span></button>
+      <div id="fine"><button id="plus" aria-label="逆时针微调"><svg><use href="#arrow"/></svg></button>
+        <div id="wheel" title="滑动微调方向"></div>
+        <button id="minus" aria-label="顺时针微调"><svg><use href="#arrow"/></svg></button><span>微调</span>
+      </div>
+      <button id="shoot"><svg><use href="#aim"/></svg>击球</button>
+    </aside>
+  </section>
+  <footer><div class="hint desktop"><svg><use href="#mouse"/></svg>点击或拖动调整方向<span></span><kbd>←</kbd><kbd>→</kbd>微调方向<span></span><kbd>↑</kbd><kbd>↓</kbd>调节力度<span></span><kbd>空格</kbd>击球</div>
+  <div class="hint mobile">轻触或拖动球桌转杆<span></span>滑动力度条调节力度</div>
+  <div id="status"></div></footer>
+</main>
+<div id="toast" role="status"></div>
+<div id="cheer" role="status" hidden><strong></strong><span></span></div>
+<div id="shade" hidden>
+  <section id="dialog" role="dialog" aria-modal="true" aria-labelledby="heading">
+    <div class="dialogTitle"><h2 id="heading"></h2><button id="closeDialog" class="icon" aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+    <div id="contents"></div>
+  </section>
+</div>
+<script src="physics.js"></script><script src="cues.js"></script><script src="table.js"></script><script src="lan.js"></script><script src="app.js"></script>
+</body></html>
