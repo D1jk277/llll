@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const P=Pool,gameCanvas=$('#game'),android=!!window.NativePool,web=location.protocol.startsWith('http');
+const P=Pool,gameCanvas=$('#game'),apk=!!window.NativePool,web=location.protocol.startsWith('http'),android=apk&&!web;
 const clean=angle=>Math.atan2(Math.sin(angle),Math.cos(angle)),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 let mode='local',g=P.newGame(),session=null,online=null,stream=null,anim=null,seq=-1,pending=false;
 const openingAngle=.08,openingPower=70;
@@ -73,7 +73,7 @@ function celebrate(past,next,cue){
     src.buffer=buffer;src.connect(filter).connect(ac.destination);src.start();
   }
   if(mine&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-    if(android)NativePool.pulse();
+    if(apk)NativePool.pulse();
     else if(navigator.vibrate)navigator.vibrate(win?[25,40,30]:15);
   }
   return true;
@@ -228,7 +228,7 @@ function begin(move,elapsed=0){
     const goal=Math.floor((now-frame.start)*P.HZ/1000);
     if(!s.step&&goal>=0&&!frame.struck){
       frame.struck=true;
-      if(goal<50){playSound('shot',move.power*8);if(android&&canFeel()&&(!session||session.seat===g.turn))NativePool.pulse();}
+      if(goal<50){playSound('shot',move.power*8);if(apk&&canFeel()&&(!session||session.seat===g.turn))NativePool.pulse();}
     }
     let strongest=0,kind;
     while(s.step<goal&&!s.done){
@@ -413,8 +413,8 @@ $('#fullscreen').onclick=async()=>{
   try{
     if(document.fullscreenElement||document.webkitFullscreenElement)await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
     else if(document.body.classList.contains('focusPlay'))fullUI(false);
-    else if(!android&&(el.requestFullscreen||el.webkitRequestFullscreen))await (el.requestFullscreen||el.webkitRequestFullscreen).call(el);
-    else{fullUI(true);if(!android)toast('已精简界面，浏览器不支持原生全屏');}
+    else if(!apk&&(el.requestFullscreen||el.webkitRequestFullscreen))await (el.requestFullscreen||el.webkitRequestFullscreen).call(el);
+    else{fullUI(true);if(!apk)toast('已精简界面，浏览器不支持原生全屏');}
   }catch{fullUI(true);toast('浏览器限制全屏，已精简界面');}
 };
 $('#rules').onclick=()=>modal('help','玩法说明',
@@ -446,7 +446,7 @@ window.addEventListener('keydown',e=>{
     else{power=clamp(power+(e.key==='ArrowUp'?1:-1),1,100);meter();changed();}
   }
 });
-window.goBack=()=>{if(dialog)closeModal();else if(document.body.classList.contains('focusPlay'))fullUI(false);else if(session)confirmLeave('local');else if(android)NativePool.minimize();};
+window.goBack=()=>{if(dialog)closeModal();else if(document.body.classList.contains('focusPlay'))fullUI(false);else if(session)confirmLeave('local');else if(apk&&web)NativePool.goHome();else if(apk)NativePool.minimize();};
 // Network rooms use authoritative snapshots, with local replay for smooth movement.
 function messageFor(error){return error.name==='TypeError'?'网络连接失败，请检查网络':error.message;}
 async function api(op,extra={}){
@@ -552,13 +552,17 @@ function lobby(code=''){
   if(!web&&!android){
     modal('lobby','联机对战','<p>当前是离线文件。请通过安卓应用或游戏服务器打开联机模式。</p>');return;
   }
-  const subtitle=android?'同一 Wi-Fi 下开房，好友用手机浏览器打开邀请链接即可加入。':'和好友打开同一个游戏网址，创建房间或输入对方的房间号。';
+  const subtitle=android?'公网联机不同网络也能打；局域网联机需同一 Wi-Fi，好友用浏览器打开邀请链接加入。':'和好友打开同一个游戏网址，创建房间或输入对方的房间号。';
   modal('lobby','联机对战','<p>'+subtitle+'</p>'+
-    (android||!code?makeButton('create',android?'创建局域网房间':'创建房间','add'):'')+
+    (android?makeButton('online','🌐 公网联机 · 创建/加入房间','add'):'')+
+    (android||!code?makeButton('create',android?'创建局域网房间':'创建房间',android?'':'add'):'')+
     (android?'<p class="caption">也可以打开好友的邀请链接或已部署的服务器网址。</p><div class="row"><input type="url" id="remote" placeholder="粘贴链接或输入主机地址">'+makeButton('visit','打开')+'</div>':
-    '<div class="row"><input id="code" autocomplete="off" inputmode="numeric" class="codeInput" maxlength="6" placeholder="6 位房间号">'+makeButton('join','加入房间',code?'add':'')+'</div>')+
+    '<div class="row"><input id="code" autocomplete="off" inputmode="numeric" class="codeInput" maxlength="6" placeholder="6 位房间号">'+makeButton('join','加入房间',code?'add':'')+'</div>'+
+    (apk?makeButton('goHome','返回本地游戏') :''))+
     (g.shots||anim?'<p class="caption">连接成功后，当前本地对局将结束。</p>':''));
   if($('#create'))$('#create').onclick=()=>startRoom('create');
+  if($('#online'))$('#online').onclick=()=>{if(NativePool.openOnline)NativePool.openOnline();};
+  if($('#goHome'))$('#goHome').onclick=()=>NativePool.goHome();
   if(android){
     $('#visit').onclick=()=>{
       let text=$('#remote').value.trim();
@@ -587,7 +591,7 @@ function roomDialog(){
   const field=$('#invite');field.value=u.href;
   $('#copy').onclick=async()=>{
     try{
-      if(android)NativePool.copyLink(u.href);
+      if(apk)NativePool.copyLink(u.href);
       else if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(u.href);
       else{field.select();if(!document.execCommand('copy'))throw Error();}
       toast('邀请链接已复制');
@@ -704,4 +708,5 @@ let info=null;
 try{info=JSON.parse(stored('poolSession'));}catch{}
 if(web&&info&&(!room||room===info.code))connect(info);
 else if(web&&/^\d{6}$/.test(room))lobby(room);
+else if(web&&new URLSearchParams(location.search).get('lobby'))lobby();
 })();
