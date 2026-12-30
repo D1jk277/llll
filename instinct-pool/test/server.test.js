@@ -1,10 +1,10 @@
 const {makeServer}=require('../server');
 const test=require('node:test');
 const assert=require('node:assert/strict');
-test('创建双人房、加入、轮次校验、同步击球、刷新重连和退出', {timeout:10000}, async t=>{
+async function room(t){
   const s=makeServer();
   await new Promise(r=>s.listen(0,'127.0.0.1',r));
-  t.after(()=>{s.closeAllConnections();s.close();});
+  t.after(()=>{s.shutdown();s.closeAllConnections();});
   const url='http://127.0.0.1:'+s.address().port;
   const call=(op,data)=>fetch(url+'/api/'+op,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
   const state=async player=>{
@@ -33,6 +33,34 @@ test('创建双人房、加入、轮次校验、同步击球、刷新重连和�
   const B=await state(b);
   const joined=x=>x.ready?.every(Boolean);
   const init=await A(joined);assert.deepEqual(init,await B(joined));
+  return {call,state,code,a,b,A,B,joined,init};
+}
+test('对手能看到双方擦巧克，重复动作限流，动作不改变球局或回合', {timeout:10000}, async t=>{
+  const {call,a,b,A,B,init}=await room(t);
+  const seq=init.seq;
+  for(const [player,read,seat] of [[a,B,0],[b,A,1]]){
+    assert.equal((await call('chalk',{...player,seq:seq-1})).status,400);
+    assert.equal((await call('chalk',{...player,seq})).status,200);
+    assert.deepEqual(await read(m=>m.type==='chalk'),{type:'chalk',seq,seat});
+    assert.equal((await call('chalk',{...player,seq})).status,400);
+  }
+  await call('cue',{...a,cue:2});
+  for(const read of [A,B]){
+    const after=await read(m=>m.cues?.[0]===2);
+    assert.deepEqual(after.game,init.game);
+    assert.equal(after.seq,seq);
+    assert.equal(after.move,null);
+  }
+});
+test('出杆后两端都不能插入擦巧克动作', {timeout:10000}, async t=>{
+  const {call,A,a,b,init}=await room(t);
+  const move={angle:0,power:85,side:0,top:0};
+  assert.equal((await call('shoot',{...a,move,seq:init.seq})).status,200);
+  const {seq}=await A(m=>!!m.move);
+  for(const player of [a,b])assert.equal((await call('chalk',{...player,seq})).status,400);
+});
+test('创建双人房、加入、轮次校验、同步击球、刷新重连和退出', {timeout:10000}, async t=>{
+  const {call,state,code,a,b,A,B,joined,init}=await room(t);
   assert.deepEqual(init.cues,[0,0]);
   for(const cue of [-1,7,2.5,'2',null]){
     assert.equal((await call('cue',{...a,cue})).status,400);

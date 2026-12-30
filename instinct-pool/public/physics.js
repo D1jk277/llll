@@ -150,8 +150,9 @@
         const across=(px+b.vx*t)*ny-(py+b.vy*t)*nx;
         if(Math.abs(across)>half)continue;
         b.x+=b.vx*t;b.y+=b.vy*t;
+        s.events.push(['pot',b.n,b.x,b.y,lip,b.vx,b.vy]);
         b.down=true;b.vx=b.vy=0;
-        s.pots.push(b.n);s.events.push(['pot',b.n,b.x,b.y]);return;
+        s.pots.push(b.n);return;
       }
       if(hit.t>dt){b.x=ex;b.y=ey;return;}
       b.x+=b.vx*hit.t+hit.nx*1e-6;b.y+=b.vy*hit.t+hit.ny*1e-6;
@@ -258,7 +259,7 @@
     while(!s.done){tick(s);s.events.length=0;}
     return {game:settle(g,s),steps:s.step};
   }
-  const api={W,H,R,HZ,DT,pockets,rails,shape,group,left,validPlace,newGame,checkInput,start,tick,settle,play};
+  const api={W,H,R,HZ,DT,pockets,lips,rails,shape,group,left,validPlace,newGame,checkInput,start,tick,settle,play,strokeMs:240,chalkMs:1900};
   if(typeof module!=='undefined'&&module.exports) module.exports=api;
   else root.Pool=api;
 })(globalThis);

@@ -41,7 +41,7 @@ function noise(c,w,h,amount){
 let ratio,portrait;
 function size(){
   const vertical=matchMedia('(orientation: portrait)').matches;
-  const target=Math.min(2.5,Math.max(.77,view.clientWidth/width*Math.min(devicePixelRatio||1,3)));
+  const target=Math.min(3.5,Math.max(1.5,view.clientWidth/width*Math.max(devicePixelRatio||1,1.65)*1.22));
   if(Math.abs(target-ratio)<.001&&portrait===vertical)return;
   ratio=target;portrait=vertical;
   for(const el of [base,view]){
@@ -76,6 +76,35 @@ function cushion(c,points){
   poly(c,[a,e,[e[0]+.4,-4]],'#74d5a097');
   poly(c,[b,d,[d[0]-.4,-4]],'#00190f9c');
   rect(c,e[0],-3,d[0]-e[0],1.4,0,'#50c7958c');
+}
+// Local u runs across the mouth. v starts at the physics lip and points
+// out of the playfield. The back arc begins where the two jaw faces end.
+function pocketProfile(lip){
+  const {x,y,nx,ny,half}=lip,mid=nx===0;
+  const xy=(u,v)=>[x+ny*u-nx*v,y-nx*u-ny*v];
+  const back=mid?BS:(BC+D)*Math.SQRT1_2;
+  const offset=mid?D-Math.abs(y-(ny>0?0:H)):
+    (Math.abs(x-(nx>0?0:W))+Math.abs(y-(ny>0?0:H))+D-BC)*Math.SQRT1_2;
+  const arc=(extra=0)=>Array.from({length:33},(_,i)=>{
+    const a=i*Math.PI/32;
+    return xy((back+extra)*Math.cos(a),offset+(back+extra)*Math.sin(a));
+  });
+  const edge=arc(),hole=[xy(half,0),...edge,xy(-half,0)];
+  return {mid,xy,offset,arc,edge,hole};
+}
+const wells=Pool.lips.map(pocketProfile);
+// The simulation has already registered the pot. Let the ball roll beyond
+// the slate edge and fall under gravity into the lined cavity.
+function fall(p,k){
+  const {nx,ny,x,y}=p.lip;
+  const speed=Math.max(0,-p.vx*nx-p.vy*ny);
+  const depth=(nx===0?23:20)*(1-Math.exp(-k*(3.8+Math.min(9,speed*.015))));
+  const across=(p.x-x)*ny-(p.y-y)*nx;
+  const slide=(p.vx*ny-p.vy*nx)*.024*k;
+  const u=Math.max(-13,Math.min(13,across+slide));
+  const late=Math.min(1,k*3);
+  const q=across+(u-across)*late;
+  return {x:x+ny*q-nx*depth,y:y-nx*q-ny*depth,drop:67*k*k};
 }
 function table(c){
   seed=761;
@@ -115,24 +144,28 @@ function table(c){
       c.fillStyle=metal;c.fill();c.strokeStyle='#ffffff38';c.lineWidth=1;c.stroke();
       rect(c,37,-54,6,32,1,trim);c.save();c.transform(0,1,1,0,0,0);rect(c,37,-54,6,32,1,trim);c.restore();
       circle(c,-31,-31,2.4,'#111','#8e8c75');
-      circle(c,-8,-8,30,'#121816','#20231c',2);
+
     }else{
       rect(c,-38,-54,76,32,3,metal,'#888578',.8);
       rect(c,-40,-54,4,32,1,trim);rect(c,36,-54,4,32,1,trim);
-      circle(c,0,-15,26,'#111813');
+
     }
-    const px=mid?0:-8,py=mid?-15:-8,pr=mid?23.8:26;
-    circle(c,px,py,pr+1,'#040806',grad(c,0,py-pr,0,pr*2,'#66665d','#090a08','#32413b'),2.6);
-    circle(c,px,py,pr,grad(c,0,py-pr,0,pr*2,'#010302','#000201','#060b08','#171b18'));
     c.restore();
+  }
+  for(const {xy,hole,arc} of wells){
+    const [x,y]=xy(0,0),[a,b]=xy(0,35);
+    const g=grad(c,x,y,a-x,b-y,'#031411','#030607','#010103','#100f12','#292728');
+    poly(c,hole,g);
+    c.beginPath();for(const [u,v] of arc(2))c.lineTo(u,v);
+    c.lineWidth=1.6;c.strokeStyle='#786043';c.stroke();
   }
 }
 const sprites=new Map();
 function sprite(n,phase=0){
   const key=n*32+phase;
   if(sprites.has(key))return sprites.get(key);
-  const a=document.createElement('canvas');a.width=a.height=100;
-  const c=a.getContext('2d');c.translate(50,50);c.scale(3,3);
+  const a=document.createElement('canvas');a.width=a.height=150;
+  const c=a.getContext('2d');c.translate(75,75);c.scale(4.5,4.5);
   circle(c,0,0,R,n>8?'#fff9e9':color(n));
   c.save();c.clip();
   if(n){
@@ -153,9 +186,9 @@ function sprite(n,phase=0){
   c.beginPath();c.arc(0,0,R-1,.48,1.65);c.strokeStyle='#ffffe74a';c.lineWidth=1;c.stroke();
   sprites.set(key,a);return a;
 }
-function stick(c,b,angle,power,cue){
+function stick(c,b,angle,power,cue,stroke=0){
   c.save();c.translate(b.x,b.y);c.rotate(angle);
-  c.translate(-R-5-power*.075,0);c.scale(-1,1);
+  c.translate(-R-5-power*.075-stroke,0);c.scale(-1,1);
   c.shadowColor='#041a148c';c.shadowBlur=5*ratio;c.shadowOffsetY=6*ratio;
   Cues.paint(c,cue);c.restore();
 }
@@ -173,10 +206,13 @@ function draw(balls,aim,hand,phase=[],sinking=[]){
     c.drawImage(sprite(b.n,Math.round(phase[b.n]||0)%24),-16.67,-16.67,33.34,33.34);c.restore();
   }
   for(const p of sinking){
-    let u=Math.max(0,1-(performance.now()-p.time)/165),d=33.34*u;
-    if(u>0)c.drawImage(sprite(p.n),p.x-d*.5,p.y-d*.5,d,d);
+    const k=Math.max(0,(performance.now()-p.time)/165);
+    if(k>=1)continue;
+    const {x,y}=fall(p,k),d=33.34*(1-.19*k*k);
+    c.save();c.globalAlpha=1-k*k;
+    c.drawImage(sprite(p.n),x-d*.5,y-d*.5,d,d);c.restore();
   }
-  if(aim&&!balls[0].down)stick(c,balls[0],aim.angle,aim.power,aim.cue);
+  if(aim&&!balls[0].down)stick(c,balls[0],aim.angle,aim.power,aim.cue,aim.stroke);
 }
-window.Table={size,draw,width,height,pad,sprite};
+window.Table={size,draw,width,height,pad,sprite,wells,fall};
 })();

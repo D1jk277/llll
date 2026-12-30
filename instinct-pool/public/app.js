@@ -8,6 +8,9 @@ const openingAngle=.08,openingPower=70;
 let power=openingPower,angle=openingAngle,side=0,top=0,port=false,mini=false,place=null,dialog='',lastAim=0,aimTimer;
 let sound=true,ac=null,toastTimer,phase=[],sinking=[],remote=null;
 const equipped=[0,0];
+let view='first',club=null,action=null,placing=false,previousView='first',oldView=null;
+const screen3D=$('#club');
+let watching=false,chalkAudio;
 let feedback=true,cheerTimeout;
 try{
   for(let i=0;i<2;i++){
@@ -15,6 +18,8 @@ try{
     if(Number.isInteger(id)&&Cues.styles[id])equipped[i]=id;
   }
   feedback=localStorage.getItem('pool-celebrate')!=='off';
+  const saved=localStorage.getItem('pool-view');
+  if(['first','top','room'].includes(saved))view=saved;
 }catch{}
 const owner=()=>mode==='local'?g.turn:0;
 const playingCue=()=>mode==='online'&&session?.seat!==g.turn?(online?.cues?.[g.turn]||0):equipped[owner()];
@@ -44,7 +49,8 @@ function celebrate(past,next,cue){
   for(const p of sinking.filter(p=>legal.includes(p.n))){
     const u=100*(p.x+Table.pad)/Table.width,v=100*(p.y+Table.pad)/Table.height;
     if((port?100-u:v)<20)topPocket=true;
-    Cues.burst($('#stage'),port?v:u,port?100-u:v,cue);
+    const [x,y]=view==='top'?[port?v:u,port?100-u:v]:club.project(p.x,p.y);
+    if(x>=0&&y>=0&&x<=100&&y<=100)Cues.burst($('#stage'),x,y,cue);
   }
   if(!win&&!dialog){
     $('#toast').classList.remove('show');
@@ -96,7 +102,13 @@ document.addEventListener('pointerdown',resumeAudio,{passive:true});
 function layout(){
   const css=getComputedStyle(document.documentElement);
   port=+css.getPropertyValue('--port')===1;mini=+css.getPropertyValue('--mini')===1;
-  const w=$('main').clientWidth,h=$('main').clientHeight-$('#score').offsetHeight-$('footer').offsetHeight;
+  const bar=$('#viewBar'),barSpace=getComputedStyle(bar).position==='absolute'?0:bar.offsetHeight+7;
+  const w=$('main').clientWidth,h=$('main').clientHeight-$('#score').offsetHeight-$('footer').offsetHeight-barSpace;
+  if(view!=='top'){
+    document.body.style.setProperty('--tw',Math.max(1,w-(document.body.classList.contains('focusPlay')?0:mini?4:port?12:32))+'px');
+    document.body.style.setProperty('--th',Math.max(1,h)+'px');
+    club.size();draw();return;
+  }
   const ratio=Table.width/Table.height;
   const room=port?12:2*($('#control').offsetWidth+(parseFloat(getComputedStyle($('#control')).left)-$('#stage').offsetWidth||15)+6);
   const cw=port?Math.min(h,(w-room)*ratio):Math.min(w-room,h*ratio,1510);
@@ -107,15 +119,28 @@ function layout(){
 function canAct(){return !pending&&!anim&&g.winner===null&&(mode!=='online'||(online?.ready.every(Boolean)&&session?.seat===g.turn&&!online.move));}
 const aim=()=>({angle,power,side,top,...(g.hand?(place||{x:g.balls[0].x,y:g.balls[0].y}):{})});
 function draw(){
-  if(anim){Table.draw(anim.s.balls,null,false,phase,sinking);return;}
   let a=aim();
   if(mode==='online'&&session?.seat!==g.turn)a=remote||{angle:openingAngle,power:openingPower};
+  if(anim)a=anim.move;
   let balls=g.balls;
   if(g.hand&&Number.isFinite(a.x))balls=[{...balls[0],x:a.x,y:a.y},...balls.slice(1)];
-  const cue=playingCue();
+  const cue=anim?.cue??playingCue();
   $('#rack').style.setProperty('--tint',Cues.styles[equipped[owner()]][2]);
   gameCanvas.dataset.cue=String(cue);
-  Table.draw(balls,g.winner===null?{...a,cue}:null,g.hand,phase);
+  const now=performance.now(),elapsed=anim?now-anim.start:null;
+  const wind=anim&&elapsed<0;
+  const contact=(view==='top'?5:23-P.R)+a.power*(view==='top'?.075:.08)+(view==='top'?0:2);
+  const stroke=!anim?0:wind?(elapsed<-72?(elapsed+P.strokeMs)/(P.strokeMs-72)*49:49-(elapsed+72)/72*(49+contact)):
+    -contact+Math.min(1,elapsed/420)*65;
+  const values=anim?anim.s.balls:balls;
+  if(view==='top'){
+    Table.draw(values,g.winner===null&&(!anim||wind)?{...a,cue,stroke}:null,g.hand&&!anim,phase,anim?sinking:[]);
+    return;
+  }
+  const cues=mode==='online'?[...(online?.cues||[0,0])]:equipped.slice();
+  if(session)cues[session.seat]=equipped[0];
+  cues[g.turn]=cue;
+  club.render({view,values,aim:a,origin:balls[0],active:g.turn,cues,stroke,phase,pots:anim?sinking:[],elapsed,action,now});
 }
 const names=i=>mode==='online'?i===session?.seat?'我':'对手':'玩家 '+(i+1);
 function spinUI(){
@@ -141,6 +166,11 @@ function ballRow(i){
   }
 }
 function refresh(){
+  // Borrow the wide camera on the other player's turn. A manual choice wins.
+  if(watching&&(mode!=='online'||session?.seat===g.turn)){
+    watching=false;
+    if(view==='room')return setView('first',false);
+  }
   document.body.classList.toggle('online',mode==='online');document.body.classList.toggle('practice',g.practice);
   document.body.classList.toggle('locked',!canAct());
   for(const b of $$('[data-mode]'))b.classList.toggle('active',b.dataset.mode===mode);
@@ -149,11 +179,15 @@ function refresh(){
   $('#restart').title=mode==='online'?'离开房间':'重新开局';
   $('#restart').setAttribute('aria-label',$('#restart').title);
   $('#shoot').disabled=!canAct();
+  $('#chalk').disabled=!!anim||pending||!!action||g.winner!==null||mode==='online'&&!online?.ready.every(Boolean);
+  $('#placeBall').hidden=!g.hand||!canAct()||view==='top'&&!placing;
+  $('#viewBar').classList.toggle('withPlace',!$('#placeBall').hidden);
+  $('#placeBall').textContent=placing?'完成摆球':'摆白球';
   for(let i=0;i<2;i++){ballRow(i);$$('#points span')[i].textContent=g.score[i];}
   $('#round').textContent=mode==='online'?'房间 '+session.code:'第 '+g.round+' 局';
   $('#training').innerHTML='自由练习　·　进球 <b>'+g.balls.slice(1).filter(b=>b.down).length+'</b> / 15　·　'+g.shots+' 杆';
   let status='';
-  if(g.hand)status='自由球 · 拖动白球摆放位置';
+  if(g.hand)status=view==='top'?'自由球 · 拖动白球摆放位置':'自由球 · 点「摆白球」调整位置';
   if(mode==='online'&&!online?.ready.every(Boolean))status='等待对方连接 · 点击房间号邀请';
   if(mode==='online'&&online?.ready.every(Boolean)&&session.seat!==g.turn)status='等待对方击球';
   $('footer').classList.toggle('hasStatus',!!status);$('#status').textContent=status;
@@ -164,9 +198,10 @@ function resetAim(){
   if(!g.shots){power=openingPower;angle=openingAngle;}
 }
 function newLocal(next,again=false){
+  stopAction();finishPlacement();
   clearCheer();
   mode=next;anim=null;pending=false;phase=[];sinking=[];g=P.newGame(next==='practice',again?g:null);
-  resetAim();hide();refresh();
+  club?.resetBalls();resetAim();hide();refresh();
 }
 function endShot(next){
   const past=g,cue=anim?.cue??playingCue();
@@ -175,29 +210,34 @@ function endShot(next){
   if(g.winner!==null){resultDialog();return;}
   if(dialog||cheered)return;
   if(g.practice){if(g.note)toast(g.note);return;}
-  if(g.hand)toast(g.note+' · '+names(g.turn)+'自由球'+(canAct()?'\n拖动白球可重新摆放':''),2400);
+  if(g.hand)toast(g.note+' · '+names(g.turn)+'自由球'+(canAct()?(view==='top'?'\n拖动白球可重新摆放':'\n点「摆白球」调整位置'):''),2400);
   else if(past.groups[0]!==g.groups[0])toast(names(g.turn)+'继续 · '+(g.groups[g.turn]==='solid'?'全色球':'花色球'));
   else if(g.note)toast(g.note);
   else if(g.turn!==past.turn)toast('轮到'+names(g.turn)+'击球',1300);
   else if(g.last.length)toast('进球 · 继续击球',1150);
 }
 function begin(move,elapsed=0){
+  stopAction();finishPlacement();
   pending=false;clearCheer();$('#toast').classList.remove('show');
-  const s=P.start(g,move);anim={s,start:performance.now()-elapsed,cue:playingCue()};
+  const s=P.start(g,move);anim={s,start:performance.now()-elapsed+P.strokeMs,cue:playingCue(),move};
   sinking=[];phase=[];
-  if(elapsed<180)playSound('shot',move.power*8);
   refresh();
   const frame=anim;
   function run(now){
     if(anim!==frame)return;
     const goal=Math.floor((now-frame.start)*P.HZ/1000);
+    if(!s.step&&goal>=0&&!frame.struck){
+      frame.struck=true;
+      if(goal<50){playSound('shot',move.power*8);if(android&&canFeel()&&(!session||session.seat===g.turn))NativePool.pulse();}
+    }
     let strongest=0,kind;
     while(s.step<goal&&!s.done){
       P.tick(s);
+      if(club)club.roll(s.balls,P.DT);
       for(const b of s.balls) if(!b.down)phase[b.n]=((phase[b.n]||0)+Math.hypot(b.vx,b.vy)*P.DT*24/(2*Math.PI*P.R))%24;
-      for(const [k,v,x,y]of s.events){
+      for(const [k,v,x,y,lip,vx,vy]of s.events){
         if(goal-s.step>30)continue;
-        if(k==='pot'){sinking.push({n:v,x,y,time:now});playSound('pot',800);}
+        if(k==='pot'){sinking.push({n:v,x,y,lip,vx,vy,time:now});playSound('pot',800);}
         else if(v>strongest){strongest=v;kind=k;}
       }
       s.events.length=0;
@@ -211,6 +251,7 @@ function begin(move,elapsed=0){
 }
 async function shoot(){
   if(!canAct()||dialog)return;resumeAudio();
+  stopAction();finishPlacement();
   const move=aim();if(!P.checkInput(g,move)){toast('请把白球放在空位');return;}
   if(mode==='online'){
     const current=session;pending=true;clearTimeout(aimTimer);refresh();
@@ -219,6 +260,7 @@ async function shoot(){
   }else begin(move);
 }
 function changed(){
+  if(action&&!action.inset)stopAction();
   clearCheer();draw();syncAim();
 }
 function syncAim(){
@@ -302,7 +344,7 @@ function closeModal(){
 }
 $('#closeDialog').onclick=closeModal;
 $('#shade').onclick=e=>{if(e.target===$('#shade'))closeModal();};
-const action=(id,title,style='')=>'<button class="action '+style+'" id="'+id+'">'+title+'</button>';
+const makeButton=(id,title,style='')=>'<button class="action '+style+'" id="'+id+'">'+title+'</button>';
 function cueMenu(){
   const index=owner(),id=equipped[index];
   const cards=Cues.styles.map(([name,detail,tint],i)=>
@@ -326,7 +368,7 @@ $('#rack').onclick=cueMenu;
 function resultDialog(){
   const bonus=g.run&&feedback?'<div class="victory"><strong>'+(g.practice?'漂亮清台！':'一杆制胜！')+'</strong>'+(g.run>1?g.run+' 连杆':'')+'</div>':'';
   modal('result',g.practice?'清台成功':names(g.winner)+'获胜',
-    bonus+'<p>'+g.note+' · 本局共 '+g.shots+' 杆</p>'+action('again','再来一局','add')+action('done',mode==='online'?'离开房间':'选择模式'),false);
+    bonus+'<p>'+g.note+' · 本局共 '+g.shots+' 杆</p>'+makeButton('again','再来一局','add')+makeButton('done',mode==='online'?'离开房间':'选择模式'),false);
   if(mode==='online'&&online.again[session.seat]){$('#again').textContent='等待对方确认';$('#again').disabled=true;}
   $('#again').onclick=async()=>{
     if(mode!=='online')return newLocal(mode,true);
@@ -335,7 +377,7 @@ function resultDialog(){
   $('#done').onclick=()=>mode==='online'?leave():menu();
 }
 function menu(){
-  modal('menu','选择模式',Array.from($$('nav button'),b=>action('go'+b.dataset.mode,b.innerHTML,mode===b.dataset.mode?'active':'')).join(''));
+  modal('menu','选择模式',Array.from($$('nav button'),b=>makeButton('go'+b.dataset.mode,b.innerHTML,mode===b.dataset.mode?'active':'')).join(''));
   for(const b of $$('nav button'))$('#go'+b.dataset.mode).onclick=()=>choose(b.dataset.mode);
 }
 function choose(next){
@@ -346,7 +388,7 @@ function choose(next){
   newLocal(next);
 }
 function confirmReset(next){
-  modal('reset',next===mode?'重新开局？':'切换模式？','<p>当前球局的进度将清空。</p>'+action('ok','确认','add')+action('cancel','继续对局'));
+  modal('reset',next===mode?'重新开局？':'切换模式？','<p>当前球局的进度将清空。</p>'+makeButton('ok','确认','add')+makeButton('cancel','继续对局'));
   $('#ok').onclick=()=>newLocal(next);$('#cancel').onclick=hide;
 }
 $('#modeMenu').onclick=$('#brand').onclick=menu;
@@ -357,11 +399,27 @@ $('#sound').onclick=()=>{
   sound=!sound;$('#sound use').setAttribute('href',sound?'#volume':'#mute');if(sound)resumeAudio();
   toast(sound?'音效已开启':'音效已关闭',950);
 };
+function fullUI(on){
+  document.body.classList.toggle('focusPlay',on);
+  $('#fullscreen').setAttribute('aria-pressed',on);
+  $('#fullscreen use').setAttribute('href',on?'#restore':'#full');
+  $('#fullscreen').title=on?'退出全屏':'全屏';
+  $('#fullscreen').setAttribute('aria-label',$('#fullscreen').title);
+  requestAnimationFrame(layout);
+}
+for(const e of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(e,()=>fullUI(!!(document.fullscreenElement||document.webkitFullscreenElement)));
 $('#fullscreen').onclick=async()=>{
-  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
-  catch{toast('当前浏览器不支持全屏');}
+  const el=document.documentElement;
+  try{
+    if(document.fullscreenElement||document.webkitFullscreenElement)await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
+    else if(document.body.classList.contains('focusPlay'))fullUI(false);
+    else if(!android&&(el.requestFullscreen||el.webkitRequestFullscreen))await (el.requestFullscreen||el.webkitRequestFullscreen).call(el);
+    else{fullUI(true);if(!android)toast('已精简界面，浏览器不支持原生全屏');}
+  }catch{fullUI(true);toast('浏览器限制全屏，已精简界面');}
 };
 $('#rules').onclick=()=>modal('help','玩法说明',
+  '<p><b>视角</b>　第一人称左右滑动转杆，上下滑动调整视线。全景拖动环绕球桌，再点一次全景可拉近观察球手。联机使用第一人称时，对方回合自动切到全景，轮到你时切回。点台布调方向。自由球可点「摆白球」切到俯视，拖好后点「完成摆球」。</p>'+
+  '<p><b>巧克</b>　点「擦巧克」展示动作，对手也能看到。擦巧克不会改变击球精度。点右上角全屏图标精简界面，再点退出。</p>'+
   '<p><b>转杆</b>　轻点球桌，球杆朝向触点。绕白球拖动可转杆，滑动滚轮或点两端箭头微调。球桌没有瞄准线，也不会自动吸附。</p>'+
   '<p><b>出杆</b>　滑动力度条，点小白球选择高杆、低杆或侧旋，最后点「击球」。</p>'+
   '<p><b>黑八</b>　首颗合法落袋的色球决定分组，开球也算。未分组时两排球仅展示颜色。打进己方球可连杆，清完本组后下一杆打进黑八获胜。提前进黑八或进黑八时犯规判负，开球进黑八则重摆黑八。</p>'+
@@ -369,7 +427,7 @@ $('#rules').onclick=()=>modal('help','玩法说明',
   '<p><b>练习</b>　可任意击球，白球落袋会自动复位。</p>');
 $('#spin').onclick=()=>{
   if(!canAct())return;
-  modal('spin','选择击球点','<p class="caption">向上推杆，向下拉杆，左右加侧旋。</p><div id="ballPad" class="cueball"><i></i></div><div class="row">'+action('middle','恢复中杆')+action('apply','确定','add')+'</div>');
+  modal('spin','选择击球点','<p class="caption">向上推杆，向下拉杆，左右加侧旋。</p><div id="ballPad" class="cueball"><i></i></div><div class="row">'+makeButton('middle','恢复中杆')+makeButton('apply','确定','add')+'</div>');
   function set(e){
     const r=$('#ballPad').getBoundingClientRect();
     const x=((e.clientX-r.left)/r.width-.5)/.39,y=(.5-(e.clientY-r.top)/r.height)/.39;
@@ -379,7 +437,7 @@ $('#spin').onclick=()=>{
   $('#middle').onclick=()=>{top=side=0;spinUI();changed();};$('#apply').onclick=hide;
 };
 window.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if(dialog)closeModal();return;}
+  if(e.key==='Escape'){if(dialog)closeModal();else if(document.body.classList.contains('focusPlay'))fullUI(false);return;}
   if(dialog||!canAct())return;
   if(e.code==='Space'){e.preventDefault();if(!e.repeat)shoot();}
   else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
@@ -388,7 +446,7 @@ window.addEventListener('keydown',e=>{
     else{power=clamp(power+(e.key==='ArrowUp'?1:-1),1,100);meter();changed();}
   }
 });
-window.goBack=()=>{if(dialog)closeModal();else if(session)confirmLeave('local');else if(android)NativePool.minimize();};
+window.goBack=()=>{if(dialog)closeModal();else if(document.body.classList.contains('focusPlay'))fullUI(false);else if(session)confirmLeave('local');else if(android)NativePool.minimize();};
 // Network rooms use authoritative snapshots, with local replay for smooth movement.
 function messageFor(error){return error.name==='TypeError'?'网络连接失败，请检查网络':error.message;}
 async function api(op,extra={}){
@@ -401,6 +459,7 @@ function incoming(m){
   if(!session||m.type==='ping')return;
   if(m.type==='closed'){leave('local',false);toast(m.msg);return;}
   if(m.type==='aim'){if(m.seq===seq&&!anim){remote=m.move;draw();}return;}
+  if(m.type==='chalk'){if(m.seq===seq&&!anim&&!action)showChalk(m.seat);return;}
   if(m.type!=='state')return;
   const prev=seq,was=online?.ready.every(Boolean);
   online=m;seq=m.seq;
@@ -416,6 +475,7 @@ function incoming(m){
     }else if(prev>=0&&g.round===m.game.round&&g.shots<m.game.shots){
       endShot(m.game);
     }else{
+      if(g.round!==m.game.round)club?.resetBalls();
       g=m.game;anim=null;phase=[];pending=false;resetAim();remote=m.aim;
       if(dialog==='result'&&g.winner===null)hide();
     }
@@ -423,6 +483,9 @@ function incoming(m){
   if(!m.ready.every(Boolean)&&prev===-1)roomDialog();
   if(g.winner!==null&&!m.move)resultDialog();
   refresh();
+  if((prev!==seq||!was)&&!m.move&&session.seat!==g.turn&&view==='first'&&!action&&m.ready.every(Boolean)){
+    watching=true;setView('room',false);
+  }
   if(prev!==seq||!was)syncAim();
 }
 async function listen(active){
@@ -456,10 +519,11 @@ async function listen(active){
   }
 }
 function connect(info){
+  stopAction();finishPlacement();
   clearCheer();
   anim=null;mode='online';session=info;seq=-1;online=null;pending=false;phase=[];g=P.newGame();
   if(!android)save('poolSession',JSON.stringify(info));
-  hide();resetAim();refresh();listen(info);
+  club?.resetBalls();hide();resetAim();refresh();listen(info);
 }
 function leave(next='local',notify=true){
   if(notify&&session)api('leave').catch(()=>{});
@@ -467,7 +531,7 @@ function leave(next='local',notify=true){
   newLocal(next);
 }
 function confirmLeave(next){
-  modal('leave','离开房间？','<p>离开后双方的本局对战将结束。</p>'+action('leaveRoom','离开房间','exit')+action('back','继续对战'));
+  modal('leave','离开房间？','<p>离开后双方的本局对战将结束。</p>'+makeButton('leaveRoom','离开房间','exit')+makeButton('back','继续对战'));
   $('#leaveRoom').onclick=()=>leave(next);$('#back').onclick=hide;
 }
 async function startRoom(op,code){
@@ -490,9 +554,9 @@ function lobby(code=''){
   }
   const subtitle=android?'同一 Wi-Fi 下开房，好友用手机浏览器打开邀请链接即可加入。':'和好友打开同一个游戏网址，创建房间或输入对方的房间号。';
   modal('lobby','联机对战','<p>'+subtitle+'</p>'+
-    (android||!code?action('create',android?'创建局域网房间':'创建房间','add'):'')+
-    (android?'<p class="caption">也可以打开好友的邀请链接或已部署的服务器网址。</p><div class="row"><input type="url" id="remote" placeholder="粘贴链接或输入主机地址">'+action('visit','打开')+'</div>':
-    '<div class="row"><input id="code" autocomplete="off" inputmode="numeric" class="codeInput" maxlength="6" placeholder="6 位房间号">'+action('join','加入房间',code?'add':'')+'</div>')+
+    (android||!code?makeButton('create',android?'创建局域网房间':'创建房间','add'):'')+
+    (android?'<p class="caption">也可以打开好友的邀请链接或已部署的服务器网址。</p><div class="row"><input type="url" id="remote" placeholder="粘贴链接或输入主机地址">'+makeButton('visit','打开')+'</div>':
+    '<div class="row"><input id="code" autocomplete="off" inputmode="numeric" class="codeInput" maxlength="6" placeholder="6 位房间号">'+makeButton('join','加入房间',code?'add':'')+'</div>')+
     (g.shots||anim?'<p class="caption">连接成功后，当前本地对局将结束。</p>':''));
   if($('#create'))$('#create').onclick=()=>startRoom('create');
   if(android){
@@ -519,7 +583,7 @@ function roomDialog(){
   modal('room',online?.ready.every(Boolean)?'联机对战':'等待好友加入',
     '<p>房间号</p><strong class="bigcode">'+session.code+'</strong><input id="invite" readonly>'+
     '<p class="caption">'+(android?'请保持游戏在前台。好友连上相同 Wi-Fi 后，用浏览器打开链接。':'将链接分享给好友，或请好友在同一服务器输入房间号。')+'</p>'+
-    action('copy','复制邀请链接','add')+action('quit','离开房间','exit'));
+    makeButton('copy','复制邀请链接','add')+makeButton('quit','离开房间','exit'));
   const field=$('#invite');field.value=u.href;
   $('#copy').onclick=async()=>{
     try{
@@ -531,11 +595,110 @@ function roomDialog(){
   };
   $('#quit').onclick=()=>confirmLeave('local');
 }
+function setView(next,persist=true){
+  if(next!=='top'&&!club){
+    try{club=Club.create(screen3D);}
+    catch(e){console.warn('WebGL unavailable',e);next='top';toast('设备无法开启 3D，已切换俯视');}
+  }
+  if(next==='room'&&view!=='room')club.magnify(1);
+  view=next;
+  document.body.dataset.view=view;
+  document.body.classList.toggle('three',view!=='top');
+  screen3D.hidden=view==='top';
+  for(const b of $$('#views button'))b.setAttribute('aria-pressed',b.dataset.view===view);
+  $('footer').dataset.note=view==='first'?'左右滑动转杆　·　上下滑动调整视线　·　滚轮微调':'拖动环绕球桌　·　轻点台布转杆　·　再点全景切换远近';
+  if(persist)try{localStorage.setItem('pool-view',view);}catch{}
+  layout();refresh();
+}
+for(const b of $$('#views button'))b.onclick=()=>{
+  placing=false;watching=false;oldView=null;clearCheer();
+  if(view==='room'&&b.dataset.view==='room')club.magnify(club.pose().zoom<1?1:.69);
+  setView(b.dataset.view);
+};
+screen3D.addEventListener('webglcontextlost',e=>{
+  e.preventDefault();club=null;oldView=null;setView('top',false);stopAction();toast('3D 暂不可用，已切换俯视');
+});
+function finishPlacement(){
+  if(!placing)return;
+  placing=false;setView(previousView,false);
+}
+$('#placeBall').onclick=()=>{
+  if(placing)return finishPlacement();
+  if(!g.hand||!canAct())return;
+  stopAction();placing=true;previousView=view;setView('top',false);
+  toast('拖动白球，摆好后点「完成摆球」',1500);
+};
+drag(screen3D,e=>{
+  if(view==='top')return;
+  if(action&&!action.inset)stopAction();
+  return {x:e.clientX,y:e.clientY,a:angle,...club.pose()};
+},(e,d)=>{
+  if(view==='top')return;
+  const dx=e.clientX-d.x,dy=e.clientY-d.y;
+  if(Math.hypot(dx,dy)<3&&!d.moving)return;
+  d.moving=true;
+  if(view==='room'){
+    club.orbit(d.azimuth-dx*.006,d.elev+dy*.004);draw();
+  }else{
+    club.tilt(d.pitch+dy*.0036);
+    if(canAct()){angle=clean(d.a+dx*.0046);changed();}else draw();
+  }
+},(e,d)=>{
+  if(!canAct()||d.moving||e.type!=='pointerup'||view==='top')return;
+  const r=screen3D.getBoundingClientRect();
+  const p=club.pointer((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height),b=place||g.balls[0];
+  if(!p||p.x<0||p.y<0||p.x>P.W||p.y>P.H||Math.hypot(p.x-b.x,p.y-b.y)<P.R)return;
+  angle=polar(p,b);changed();
+});
+const canFeel=()=>feedback&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+function chalkSound(){
+  if(!sound||ac?.state!=='running')return;
+  const rate=ac.sampleRate,buffer=ac.createBuffer(1,Math.floor(rate*1.5),rate),data=buffer.getChannelData(0);
+  for(let j=0;j<data.length;j++){
+    const t=j/data.length;
+    data[j]=(Math.random()*2-1)*.085*Math.sin(t*Math.PI)*Math.sin(5*t*Math.PI)**4;
+  }
+  const src=ac.createBufferSource(),filter=ac.createBiquadFilter();
+  filter.type='bandpass';filter.frequency.value=4150;filter.Q.value=1.1;
+  src.buffer=buffer;src.connect(filter).connect(ac.destination);src.start(ac.currentTime+.21);chalkAudio=src;
+}
+function stopAction(){
+  if(!action)return;
+  if(chalkAudio){chalkAudio.stop();chalkAudio=null;}
+  action=null;$('#chalk').classList.remove('busy');$('#chalk').disabled=false;
+  const last=oldView;oldView=null;
+  if(last)setView(last,false);else refresh();
+}
+function showChalk(seat){
+  if(action||anim)return;
+  const inset=!!session&&seat!==session.seat;
+  if(view==='top'&&!placing&&!inset){oldView='top';setView('first',false);}
+  const start=performance.now(),event=action={seat,time:.001,inset};
+  $('#chalk').classList.add('busy');$('#chalk').disabled=true;
+  chalkSound();
+  if(!club||view==='top')toast(names(seat)+'正在擦巧克',1200);
+  const step=now=>{
+    if(action!==event)return;
+    if(now-start>=P.chalkMs){stopAction();return;}
+    event.time=Math.max(.001,(now-start)/P.chalkMs);
+    draw();requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+$('#chalk').onclick=async()=>{
+  if(anim||action||pending)return;
+  resumeAudio();clearCheer();finishPlacement();
+  const seat=session?.seat??g.turn;
+  const res=session?api('chalk'):null;
+  showChalk(seat);
+  if(res)try{await res;}catch(e){toast(e.message);}
+};
 window.addEventListener('resize',layout);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden){layout();if(session&&!android&&(!online||!online.ready[session.seat]))listen(session);}
 });
-refresh();layout();requestAnimationFrame(layout);
+setView(view,false);
+requestAnimationFrame(()=>{layout();$('#opening').remove();});
 const room=new URLSearchParams(location.search).get('room');
 let info=null;
 try{info=JSON.parse(stored('poolSession'));}catch{}

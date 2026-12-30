@@ -28,6 +28,14 @@
     if(op==='leave'){close('对方已离开，房间已关闭',index===1);return {ok:true};}
     if(!streamId)throw Error('等待好友连接');
     if(r.move||r.seq!==data.seq)throw Error('请等待本杆结束');
+    if(op==='chalk'){
+      const now=Date.now();
+      if(r.game.winner!==null||now-r.chalk[index]<Pool.chalkMs)throw Error('请稍后再擦巧克');
+      r.chalk[index]=now;
+      const msg={type:'chalk',seat:index,seq:r.seq};
+      if(index===0)send(msg);else listener(msg);
+      return {ok:true};
+    }
     if(op==='again'){
       if(r.game.winner===null)throw Error('对局尚未结束');
       r.again[index]=true;
@@ -50,7 +58,7 @@
     r.start=Date.now();r.move=move;r.aim=null;r.seq++;snapshot();
     timer=setTimeout(()=>{
       r.game=result.game;r.seq++;r.move=r.start=null;snapshot();
-    },Math.ceil(result.steps*1000/Pool.HZ)+105);
+    },Pool.strokeMs+Math.ceil(result.steps*1000/Pool.HZ)+105);
     return {ok:true};
   }
   function offline(){
@@ -64,7 +72,7 @@
         const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
         const url=NativePool.start();
         if(!url)throw Error('未能创建房间，请检查 Wi-Fi 连接');
-        r={code,game:Pool.newGame(),move:null,seq:1,again:[false,false],cues:[0,0],aim:null};
+        r={code,game:Pool.newGame(),move:null,seq:1,again:[false,false],cues:[0,0],chalk:[0,0],aim:null};
         beat=setInterval(()=>send({type:'ping'}),6500);
         return {code,url,seat:0};
       }

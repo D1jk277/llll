@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="opening" role="status"><img src="mark.svg" alt=""><strong>直觉台球</strong><small>正在准备球桌…</small></div>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
 <symbol id="duo" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2 20v-2c0-6 14-6 14 0v2m0-15a3.3 3.3 0 0 1 0 6.5m2 3c3 .6 4 2.3 4 5"/></symbol>
 <symbol id="world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 9h18M3 15h18"/></symbol>
@@ -18,6 +19,7 @@
 <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
 <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.7q-1.5.8-1.5 2.1m0 3v.1"/></symbol>
 <symbol id="reset" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1.5 7"/></symbol>
+<symbol id="restore" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5"/></symbol>
 <symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
 <symbol id="arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
@@ -54,7 +56,17 @@
     </div>
     <div id="training"></div>
   </section>
+  <div id="viewBar">
+    <div id="views" aria-label="视角">
+      <button data-view="first" title="沿球杆观察"><svg viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.6"/></svg>第一人称</button>
+      <button data-view="room" title="全身视角，拖动环绕球桌"><svg><use href="#duo"/></svg>全景</button>
+      <button data-view="top" title="俯视球桌"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><circle cx="8" cy="12" r="2"/></svg>俯视</button>
+    </div>
+    <button id="chalk"><svg viewBox="0 0 24 24"><path d="M2 7 12 2 22 7 12 12Z" fill="#80c7ff"/><path d="M2 7v10l10 5 10-5V7M12 12v10"/><path d="m3 12 9 5 9-5"/></svg>擦巧克</button>
+    <button id="placeBall" hidden>摆白球</button>
+  </div>
   <section id="stage">
+    <canvas id="club" hidden aria-label="3D 球桌，左右拖动转杆，上下调整高度"></canvas>
     <div id="table"><canvas id="felt"></canvas><canvas id="game" aria-label="点击或拖动调整球杆方向"></canvas></div>
     <aside id="powerBox"><label>力度</label><strong id="powerNum">70<small>%</small></strong>
       <div id="power" role="slider" aria-label="击球力度" tabindex="0" aria-valuemin="1" aria-valuemax="100">
@@ -82,5 +94,5 @@
     <div id="contents"></div>
   </section>
 </div>
-<script src="physics.js"></script><script src="cues.js"></script><script src="table.js"></script><script src="lan.js"></script><script src="app.js"></script>
+<script src="physics.js"></script><script src="cues.js"></script><script src="table.js"></script><script src="three.js"></script><script src="club.js"></script><script src="lan.js"></script><script src="app.js"></script>
 </body></html>

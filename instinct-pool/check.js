@@ -47,6 +47,8 @@ async function check(address,log=console.log){
   try{
     const html=await (await request('')).text();
     assert.match(html,/id="game"/);
+    assert.match(html,/id="club"/);
+    for(const asset of ['club.js','three.js'])assert.ok(html.includes('src="'+asset+'"'));
     for(const [,file] of html.matchAll(/(?:src|href)="([^"#?]+\.(?:js|css|svg))"/g)){
       assert.match(file,/^[\w.-]+$/);
       const asset=await request(file);
@@ -76,7 +78,10 @@ async function check(address,log=console.log){
     const move={angle:0,power:2,side:0,top:0};
     await post('aim',{...host,seq:initial.seq,move});
     assert.deepEqual((await readGuest(m=>m.type==='aim')).move,move);
-    log('通过 · 两方球杆和转杆方向同步');
+    stage='擦巧克同步';
+    await post('chalk',{...guest,seq:initial.seq});
+    assert.deepEqual(await readHost(m=>m.type==='chalk'),{type:'chalk',seat:1,seq:initial.seq});
+    log('通过 · 两方球杆、转杆方向和擦巧克同步');
     stage='击球与自由球';
     const shoot=async(player,before,move)=>{
       const expected=Pool.play(before.game,move).game;

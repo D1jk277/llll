@@ -98,6 +98,13 @@ function makeServer(){
       }
       if(!room.seats.every(s=>s?.stream))return fail('等待另一位玩家连接');
       if(room.move||data.seq!==room.seq)return fail('球局已更新，请稍后再试');
+      if(op==='/api/chalk'){
+        const now=Date.now();
+        if(room.game.winner!==null||now-(p.chalk||0)<P.chalkMs)return fail('请稍后再擦巧克');
+        p.chalk=now;
+        send(room.seats[1-idx],{type:'chalk',seat:idx,seq:room.seq});
+        return reply(res,{ok:true});
+      }
       if(op==='/api/again'){
         if(room.game.winner===null)return fail('对局尚未结束');
         p.again=true;
@@ -124,7 +131,7 @@ function makeServer(){
       room.timer=setTimeout(()=>{
         room.game=result.game;room.move=null;room.start=null;room.seq++;
         sync(room);
-      },Math.ceil(result.steps*1000/P.HZ)+105);
+      },P.strokeMs+Math.ceil(result.steps*1000/P.HZ)+105);
       return reply(res,{ok:true});
     }catch{
       if(!res.headersSent)reply(res,{error:'请求格式有误'},400);
