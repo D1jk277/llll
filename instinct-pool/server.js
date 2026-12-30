@@ -22,7 +22,7 @@ function makeServer(){
   const send=(p,data)=>{if(p?.stream&&!p.stream.destroyed)p.stream.write(JSON.stringify(data)+'\n');};
   function state(room){
     return {type:'state',code:room.code,game:room.game,move:room.move,at:room.start?Date.now()-room.start:0,
-      cues:room.seats.map(p=>p?.cue||0),ready:room.seats.map(p=>!!p?.stream),again:room.seats.map(p=>!!p?.again),seq:room.seq,aim:room.aim};
+      cues:room.seats.map(p=>p?.cue||0),faces:room.seats.map(p=>p?.face||null),ready:room.seats.map(p=>!!p?.stream),again:room.seats.map(p=>!!p?.again),seq:room.seq,aim:room.aim};
   }
   function sync(room){const data=state(room);room.seats.forEach(p=>send(p,data));}
   function closeRoom(room,msg){
@@ -55,7 +55,8 @@ function makeServer(){
       if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json'))return fail('请求格式有误');
       if(req.headers.origin && new URL(req.headers.origin).host!==req.headers.host)return fail('请在游戏页面操作',403);
       let body='';
-      for await(const chunk of req){body+=chunk;if(body.length>4096)return fail('请求过长',413);}
+      const limit=url.pathname==='/api/face'?70000:4096;
+      for await(const chunk of req){body+=chunk;if(body.length>limit)return fail('请求过长',413);}
       const data=JSON.parse(body), op=url.pathname;
       if(!data||typeof data!=='object')return fail('请求格式有误');
       let {code,token}=data;
@@ -95,6 +96,14 @@ function makeServer(){
       if(op==='/api/cue'){
         if(!Number.isInteger(data.cue)||data.cue<0||data.cue>6)return fail('无效球杆');
         p.cue=data.cue;sync(room);return reply(res,{ok:true});
+      }
+      if(op==='/api/face'){
+        const face=data.face??null;
+        if(face!==null&&(typeof face!=='string'||face.length>60000||
+          !/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(face)))return fail('无效贴图');
+        const now=Date.now();
+        if(now-(p.faceAt||0)<1000)return fail('换脸太频繁，稍等一下');
+        p.faceAt=now;p.face=face;sync(room);return reply(res,{ok:true});
       }
       if(!room.seats.every(s=>s?.stream))return fail('等待另一位玩家连接');
       if(room.move||data.seq!==room.seq)return fail('球局已更新，请稍后再试');

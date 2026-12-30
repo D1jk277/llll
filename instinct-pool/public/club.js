@@ -422,15 +422,32 @@ function create(canvas){
    const faceMap=new T.CanvasTexture(faceCanvas);
    faceMap.encoding=T.sRGBEncoding;
    faceMap.minFilter=T.LinearFilter;faceMap.generateMipmaps=false;
-   const faceImg=new Image();
-   faceImg.onload=()=>{
-     const c=faceCanvas.getContext('2d');
-     c.clearRect(0,0,256,256);
-     const s=Math.max(256/faceImg.width,256/faceImg.height);
-     c.drawImage(faceImg,(256-faceImg.width*s)/2,(256-faceImg.height*s)/2,faceImg.width*s,faceImg.height*s);
-     faceMap.needsUpdate=true;
-   };
-   faceImg.src=fox?window.FACE2:window.FACE1;
+   const defaultFace=fox?window.FACE2:window.FACE1;
+   let faceSrc=null,faceToken=0;
+   // Runtime face swap: custom uploads arrive as square images, so feather
+   // them into the same ellipse the default photo faces already use.
+   function setFace(src){
+     const next=src||defaultFace;
+     if(next===faceSrc)return;
+     faceSrc=next;
+     const token=++faceToken,faceImg=new Image();
+     faceImg.onload=()=>{
+       if(token!==faceToken)return;
+       const c=faceCanvas.getContext('2d');
+       c.clearRect(0,0,256,256);
+       const s=Math.max(256/faceImg.width,256/faceImg.height);
+       c.drawImage(faceImg,(256-faceImg.width*s)/2,(256-faceImg.height*s)/2,faceImg.width*s,faceImg.height*s);
+       c.globalCompositeOperation='destination-in';
+       c.save();c.translate(128,128);c.scale(.88,1);
+       const g=c.createRadialGradient(0,0,86,0,0,128);
+       g.addColorStop(0,'#fff');g.addColorStop(.82,'#fff');g.addColorStop(1,'rgba(255,255,255,0)');
+       c.fillStyle=g;c.fillRect(-146,-128,292,256);
+       c.restore();c.globalCompositeOperation='source-over';
+       faceMap.needsUpdate=true;
+     };
+     faceImg.src=next;
+   }
+   setFace(null);
    const faceMesh=new T.Mesh(faceGeo,new T.MeshBasicMaterial({map:faceMap,transparent:true,alphaTest:.04,depthWrite:false,side:T.DoubleSide}));
    faceMesh.renderOrder=2;
    head.add(faceMesh);
@@ -536,6 +553,7 @@ function create(canvas){
        for(const obj of [a.shoulder,a.elbow,a.sleeve,a.band,a.arm,a.cuff,a.hand])obj.visible=!hideBody||bridge;
      }
    }
+   pose.setFace=setFace;
    return pose;
  }
  const players=[athlete(0),athlete(1)];
@@ -654,7 +672,7 @@ function create(canvas){
  function project(x,y){
    const v=V(x-500,15,y-250).project(cam);return [(v.x+1)*50,(1-v.y)*50];
  }
- return {size,render,pointer,project,roll,resetBalls,pose:()=>({pitch,azimuth,elev,zoom}),
+ return {size,render,pointer,project,roll,resetBalls,setFace:(i,src)=>players[i]?.setFace(src),pose:()=>({pitch,azimuth,elev,zoom}),
    tilt:(v)=>{pitch=Math.min(1.04,Math.max(.167,v));},
    orbit:(a,h)=>{azimuth=a;elev=Math.min(.87,Math.max(.13,h));},
    magnify:v=>{zoom=Math.min(1.11,Math.max(.65,v));},

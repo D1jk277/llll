@@ -87,3 +87,22 @@ test('创建双人房、加入、轮次校验、同步击球、刷新重连和�
   assert.equal((await call('leave',a)).status,200);
   assert.equal((await call('join',{code})).status,404);
 });
+test('自定义贴图同步给对手，非法格式/超大/刷频被拒', {timeout:10000}, async t=>{
+  const {call,a,b,A,B,init}=await room(t);
+  assert.deepEqual(init.faces,[null,null]);
+  const face='data:image/jpeg;base64,'+Buffer.from('fake-jpeg-bytes').toString('base64');
+  for(const bad of ['http://x/y.png','data:image/gif;base64,AAAA','data:image/jpeg;base64,'+'A'.repeat(60001),123,{}]){
+    assert.equal((await call('face',{...a,face:bad})).status,400);
+  }
+  assert.equal((await call('face',{...a,face})).status,200);
+  const seen=await B(m=>m.faces?.[0]===face);
+  assert.deepEqual(seen.faces,[face,null]);
+  assert.deepEqual(seen.game,init.game);
+  assert.equal(seen.seq,init.seq);
+  // Rate limited: immediate second change rejected.
+  assert.equal((await call('face',{...a,face:null})).status,400);
+  // Opponent can set their own seat only.
+  assert.equal((await call('face',{...b,face})).status,200);
+  const both=await A(m=>m.faces?.[0]===face&&m.faces?.[1]===face);
+  assert.deepEqual(both.faces,[face,face]);
+});

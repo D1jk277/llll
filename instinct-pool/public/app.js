@@ -21,6 +21,28 @@ try{
   const saved=localStorage.getItem('pool-view');
   if(['first','top','room'].includes(saved))view=saved;
 }catch{}
+// Custom face stickers: local players keep one each, online keeps "mine".
+const FACE_RE=/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/;
+const validFace=v=>typeof v==='string'&&v.length<=60000&&FACE_RE.test(v)?v:null;
+const customFaces=[null,null];
+let myFace=null;
+try{
+  for(let i=0;i<2;i++)customFaces[i]=validFace(localStorage.getItem('pool-face-'+i));
+  myFace=validFace(localStorage.getItem('pool-face-me'))||customFaces[0];
+}catch{}
+function effectiveFaces(){
+  if(mode==='online'&&session){
+    const faces=[online?.faces?.[0]||null,online?.faces?.[1]||null];
+    faces[session.seat]=myFace;
+    return faces;
+  }
+  return customFaces;
+}
+function applyFaces(){
+  if(!club)return;
+  const faces=effectiveFaces();
+  club.setFace(0,faces[0]);club.setFace(1,faces[1]);
+}
 const owner=()=>mode==='local'?g.turn:0;
 const playingCue=()=>mode==='online'&&session?.seat!==g.turn?(online?.cues?.[g.turn]||0):equipped[owner()];
 function saveChoice(index,id){
@@ -210,7 +232,7 @@ function newLocal(next,again=false){
   stopAction();finishPlacement();
   clearCheer();
   mode=next;anim=null;pending=false;phase=[];sinking=[];g=P.newGame(next==='practice',again?g:null);
-  club?.resetBalls();resetAim();hide();refresh();
+  club?.resetBalls();applyFaces();resetAim();hide();refresh();
 }
 function endShot(next){
   const past=g,cue=anim?.cue??playingCue();
@@ -480,7 +502,9 @@ function incoming(m){
   if(m.type!=='state')return;
   const prev=seq,was=online?.ready.every(Boolean);
   online=m;seq=m.seq;
+  applyFaces();
   if(prev===-1&&m.cues?.[session.seat]!==equipped[0])api('cue',{cue:equipped[0]}).catch(()=>{});
+  if(prev===-1&&myFace&&(m.faces?.[session.seat]||null)!==myFace)api('face',{face:myFace}).catch(()=>{});
   if(m.ready.every(Boolean)&&!was){
     if(dialog==='room')hide();
     toast(prev<0?'连接成功 · '+names(m.game.turn)+'击球':m.game.shots?'已恢复连接':'对手已加入 · '+names(m.game.turn)+'开球');
@@ -540,7 +564,7 @@ function connect(info){
   clearCheer();
   anim=null;mode='online';session=info;seq=-1;online=null;pending=false;phase=[];g=P.newGame();
   if(!android)save('poolSession',JSON.stringify(info));
-  club?.resetBalls();hide();resetAim();refresh();listen(info);
+  club?.resetBalls();applyFaces();hide();resetAim();refresh();listen(info);
 }
 function leave(next='local',notify=true){
   if(notify&&session)api('leave').catch(()=>{});
@@ -618,7 +642,7 @@ function roomDialog(){
 }
 function setView(next,persist=true){
   if(next!=='top'&&!club){
-    try{club=Club.create(screen3D);}
+    try{club=Club.create(screen3D);applyFaces();}
     catch(e){console.warn('WebGL unavailable',e);next='top';toast('设备无法开启 3D，已切换俯视');}
   }
   if(next==='room'&&view!=='room')club.magnify(1);
@@ -714,6 +738,127 @@ $('#chalk').onclick=async()=>{
   showChalk(seat);
   if(res)try{await res;}catch(e){toast(e.message);}
 };
+
+// Custom face sticker: upload, drag/pinch crop in an ellipse, compress, sync.
+function saveFace(target,value){
+  if(target==='me'||target===0){
+    myFace=value;customFaces[0]=value;
+    try{
+      if(value){localStorage.setItem('pool-face-me',value);localStorage.setItem('pool-face-0',value);}
+      else{localStorage.removeItem('pool-face-me');localStorage.removeItem('pool-face-0');}
+    }catch{}
+  }else{
+    customFaces[1]=value;
+    try{if(value)localStorage.setItem('pool-face-1',value);else localStorage.removeItem('pool-face-1');}catch{}
+  }
+  applyFaces();draw();
+  if(mode==='online'&&session)api('face',{face:myFace}).catch(e=>toast('贴图同步失败：'+e.message));
+}
+function faceMenu(){
+  const onlineMode=mode==='online'&&session;
+  let target=onlineMode?'me':0;
+  modal('face','😀 自定义贴图换脸',
+    (onlineMode?'<p class="caption">贴到你的角色脸上，对手也能看到。</p>':
+      '<div class="faceTargets"><button class="action active" data-face-target="0">玩家 1</button><button class="action" data-face-target="1">玩家 2</button></div>')+
+    '<div id="faceStage"><canvas id="faceCanvas" width="450" height="512"></canvas><div class="faceHint">点下方「上传图片」<br>选一张照片贴到脸上</div></div>'+
+    '<label class="faceZoom">缩放 <input id="faceZoom" type="range" min="100" max="400" step="1" value="100"></label>'+
+    '<p class="caption">拖动调整位置，双指捏合或滑杆缩放。图片只保存在本机；联机时对手也能看到这张图，请勿上传隐私图片。</p>'+
+    '<input id="faceFile" type="file" accept="image/*" hidden>'+
+    '<div class="row">'+makeButton('faceUpload','上传图片')+makeButton('faceReset','恢复默认脸')+'</div>'+
+    makeButton('faceApply','确定贴上','add'));
+  const stage=$('#faceStage'),cv=$('#faceCanvas'),ctx=cv.getContext('2d'),zoomEl=$('#faceZoom');
+  let img=null,scale=1,minScale=1,ox=0,oy=0;
+  const clampOffset=()=>{
+    if(!img)return;
+    ox=clamp(ox,450-img.width*scale,0);oy=clamp(oy,512-img.height*scale,0);
+  };
+  const paint=()=>{
+    ctx.fillStyle='#22303a';ctx.fillRect(0,0,450,512);
+    if(img)ctx.drawImage(img,ox,oy,img.width*scale,img.height*scale);
+    stage.classList.toggle('hasImg',!!img);
+    $('#faceApply').disabled=!img;
+  };
+  const setZoom=(z,cx=225,cy=256)=>{
+    if(!img)return;
+    const next=minScale*clamp(z,1,4),ratio=next/scale;
+    ox=cx-(cx-ox)*ratio;oy=cy-(cy-oy)*ratio;scale=next;clampOffset();
+    zoomEl.value=Math.round(scale/minScale*100);paint();
+  };
+  const loadSource=src=>{
+    img=null;paint();
+    if(!src)return;
+    const image=new Image();
+    image.onload=()=>{
+      img=image;minScale=Math.max(450/img.width,512/img.height);scale=minScale;
+      ox=(450-img.width*scale)/2;oy=(512-img.height*scale)/2;zoomEl.value=100;paint();
+    };
+    image.src=src;
+  };
+  const currentFace=()=>target==='me'?myFace:customFaces[target];
+  loadSource(currentFace());
+  for(const b of $$('[data-face-target]'))b.onclick=()=>{
+    target=+b.dataset.faceTarget;
+    for(const el of $$('[data-face-target]'))el.classList.toggle('active',el===b);
+    loadSource(currentFace());
+  };
+  $('#faceUpload').onclick=()=>$('#faceFile').click();
+  $('#faceFile').onchange=async e=>{
+    const file=e.target.files?.[0];e.target.value='';
+    if(!file)return;
+    if(!file.type.startsWith('image/'))return toast('请选择图片文件');
+    if(file.size>15*1024*1024)return toast('图片太大了，换一张小一点的');
+    try{
+      let bitmap=null;
+      try{bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});}catch{}
+      if(bitmap){
+        img=bitmap;minScale=Math.max(450/img.width,512/img.height);scale=minScale;
+        ox=(450-img.width*scale)/2;oy=(512-img.height*scale)/2;zoomEl.value=100;paint();
+      }else loadSource(URL.createObjectURL(file));
+    }catch{toast('这张图片读不出来，换一张试试');}
+  };
+  const pointers=new Map();let pinchDist=0;
+  stage.addEventListener('pointerdown',e=>{
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});pinchDist=0;
+  });
+  stage.addEventListener('pointermove',e=>{
+    if(!img||!pointers.has(e.pointerId))return;
+    const prev=pointers.get(e.pointerId),rect=stage.getBoundingClientRect();
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointers.size===2){
+      const [a,b]=[...pointers.values()],dist=Math.hypot(a.x-b.x,a.y-b.y);
+      if(pinchDist>0)setZoom(scale/minScale*dist/pinchDist,
+        ((a.x+b.x)/2-rect.left)/rect.width*450,((a.y+b.y)/2-rect.top)/rect.height*512);
+      pinchDist=dist;
+    }else{
+      ox+=(e.clientX-prev.x)/rect.width*450;oy+=(e.clientY-prev.y)/rect.height*512;
+      clampOffset();paint();
+    }
+  });
+  const release=e=>{pointers.delete(e.pointerId);pinchDist=0;};
+  stage.addEventListener('pointerup',release);stage.addEventListener('pointercancel',release);
+  stage.addEventListener('wheel',e=>{e.preventDefault();setZoom(scale/minScale*(e.deltaY<0?1.08:.93));},{passive:false});
+  zoomEl.addEventListener('input',()=>setZoom(+zoomEl.value/100));
+  $('#faceReset').onclick=()=>{
+    saveFace(target,null);loadSource(null);toast('已恢复默认脸');
+  };
+  $('#faceApply').onclick=()=>{
+    if(!img)return;
+    let data=null;
+    for(const size of [256,224,192,160]){
+      const out=document.createElement('canvas');out.width=out.height=size;
+      out.getContext('2d').drawImage(cv,0,0,450,512,0,0,size,size);
+      for(const q of [.85,.75,.65,.55,.45]){
+        data=out.toDataURL('image/jpeg',q);
+        if(data.length<=60000)break;
+      }
+      if(data.length<=60000)break;
+    }
+    if(!data||data.length>60000)return toast('图片压缩失败，换一张试试');
+    saveFace(target,data);hide();toast('贴上了！😀');
+  };
+}
+$('#faceBtn').onclick=faceMenu;
 
 // Taunt voice pack: preset lines, speech bubble + Chinese TTS, synced online.
 const TAUNTS=['免不免这把？','就这？','这杆我闭眼打','别慌，慢慢来','好球！','运气也是实力','下一把让你先开','手别抖啊','这把稳了','再来一杆？'];

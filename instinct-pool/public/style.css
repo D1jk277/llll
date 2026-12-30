@@ -311,3 +311,19 @@ body.focusPlay.three footer:after{display:none}
 #tauntBubble:after{content:"";position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);border:10px solid transparent;border-top-color:#fff;border-bottom:0}
 .tauntGrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
 .tauntLine{padding:11px 6px;font-size:15px}
+
+/* Custom face sticker upload + crop editor */
+#viewBar #tauntBtn,#viewBar #faceBtn{background:#182223;border:1px solid #ffffff20;height:38px}
+@media(orientation:portrait){#viewBar #tauntBtn,#viewBar #faceBtn{height:34px}}
+@media(orientation:landscape) and (max-height:540px){#viewBar #tauntBtn,#viewBar #faceBtn{height:30px}}
+.faceTargets{display:flex;gap:9px;margin:4px 0 12px}
+.faceTargets .action{margin:0}
+#faceStage{position:relative;width:min(56vw,30vh,212px);aspect-ratio:.88;margin:6px auto;border-radius:50%;overflow:hidden;background:#0d1517;border:2px dashed #ffffff38;touch-action:none;cursor:grab}
+#faceStage:active{cursor:grabbing}
+#faceStage canvas{position:absolute;inset:0;width:100%;height:100%}
+#faceStage .faceHint{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-size:13px;text-align:center;padding:24px;pointer-events:none}
+#faceStage.hasImg{border-style:solid;border-color:var(--lime)}
+#faceStage.hasImg .faceHint{display:none}
+.faceZoom{display:flex;align-items:center;gap:10px;margin:10px auto;max-width:280px;font-size:14px}
+.faceZoom input{flex:1;accent-color:#b4f440}
+#contents .facePrivacy{color:#ffcf9e}

@@ -10,7 +10,7 @@
   function send(data){if(streamId)write(streamId,data,0);}
   function snapshot(){
     const m={type:'state',code:r.code,game:r.game,move:r.move,at:r.start?Date.now()-r.start:0,
-      cues:r.cues.slice(),ready:[true,!!streamId],again:r.again,seq:r.seq,aim:r.aim};
+      cues:r.cues.slice(),faces:r.faces.slice(),ready:[true,!!streamId],again:r.again,seq:r.seq,aim:r.aim};
     send(m);if(listener)listener(m);
   }
   function close(msg,inform){
@@ -24,6 +24,15 @@
     if(op==='cue'){
       if(!Number.isInteger(data.cue)||data.cue<0||data.cue>6)throw Error('无效球杆');
       r.cues[index]=data.cue;snapshot();return {ok:true};
+    }
+    if(op==='face'){
+      const face=data.face??null;
+      if(face!==null&&(typeof face!=='string'||face.length>60000||
+        !/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(face)))throw Error('无效贴图');
+      r.faceAt=r.faceAt||[0,0];
+      const now=Date.now();
+      if(now-r.faceAt[index]<1000)throw Error('换脸太频繁，稍等一下');
+      r.faceAt[index]=now;r.faces[index]=face;snapshot();return {ok:true};
     }
     if(op==='leave'){close('对方已离开，房间已关闭',index===1);return {ok:true};}
     if(!streamId)throw Error('等待好友连接');
@@ -82,7 +91,7 @@
         const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
         const url=NativePool.start();
         if(!url)throw Error('未能创建房间，请检查 Wi-Fi 连接');
-        r={code,game:Pool.newGame(),move:null,seq:1,again:[false,false],cues:[0,0],chalk:[0,0],aim:null};
+        r={code,game:Pool.newGame(),move:null,seq:1,again:[false,false],cues:[0,0],faces:[null,null],chalk:[0,0],aim:null};
         beat=setInterval(()=>send({type:'ping'}),6500);
         return {code,url,seat:0};
       }
